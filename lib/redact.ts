@@ -25,6 +25,15 @@ export const CATEGORY_META: Record<
 
 export const FILTER_CATEGORIES: Category[] = ['name', 'email', 'phone', 'govId', 'address']
 
+export const VALID_CATEGORIES: ReadonlySet<Category> = new Set([
+  'name',
+  'email',
+  'phone',
+  'govId',
+  'address',
+  'custom',
+])
+
 const PRIORITY: Record<Category, number> = {
   custom: 6,
   email: 5,
@@ -217,6 +226,22 @@ export function detectEntities(
   }
 
   return resolveOverlaps(candidates)
+}
+
+export function mergeEntities(localEntities: Entity[], extraEntities: Entity[]): Entity[] {
+  if (extraEntities.length === 0) return localEntities
+  const accepted: Entity[] = [...localEntities]
+  const sortedExtra = [...extraEntities].sort(
+    (a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start,
+  )
+  for (const c of sortedExtra) {
+    if (c.end <= c.start) continue
+    if (accepted.some((a) => c.start < a.end && a.start < c.end)) continue
+    accepted.push(c)
+  }
+  return accepted
+    .sort((a, b) => a.start - b.start)
+    .map((e) => ({ ...e, id: `${e.category}-${e.start}-${e.end}` }))
 }
 
 const SYNTHETIC_NAMES = [
