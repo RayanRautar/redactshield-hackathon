@@ -1,6 +1,6 @@
 'use client'
 
-import { FileSearch, PencilLine, ScanEye } from 'lucide-react'
+import { FileSearch, Loader2, PencilLine, ScanEye } from 'lucide-react'
 import { CATEGORY_META, type Category, type Entity } from '@/lib/redact'
 
 interface SourcePaneProps {
@@ -9,6 +9,7 @@ interface SourcePaneProps {
   enabled: Set<Category>
   excluded: Set<string>
   editing: boolean
+  aiScanning?: boolean
   onEditingChange: (value: boolean) => void
   onTextChange: (value: string) => void
   onToggleEntity: (id: string) => void
@@ -21,6 +22,7 @@ export function SourcePane({
   enabled,
   excluded,
   editing,
+  aiScanning = false,
   onEditingChange,
   onTextChange,
   onToggleEntity,
@@ -71,10 +73,22 @@ export function SourcePane({
   return (
     <section aria-labelledby="source-title" className="flex min-h-0 flex-col rounded-lg border border-border bg-card">
       <div className="flex min-h-14 items-center justify-between gap-2 border-b border-border px-4 py-2">
-        <h2 id="source-title" className="flex items-center gap-2 text-sm font-semibold">
-          <ScanEye className="size-4 text-primary" aria-hidden="true" />
-          Detected Sensitive Entities
-        </h2>
+        <div className="flex items-center gap-2.5">
+          <h2 id="source-title" className="flex items-center gap-2 text-sm font-semibold">
+            <ScanEye className="size-4 text-primary" aria-hidden="true" />
+            Detected Sensitive Entities
+          </h2>
+          {aiScanning && (
+            <span
+              className="flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
+              role="status"
+              aria-live="polite"
+            >
+              <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+              AI scanning…
+            </span>
+          )}
+        </div>
         {text && (
           <button
             type="button"

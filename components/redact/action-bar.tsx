@@ -1,6 +1,6 @@
 'use client'
 
-import { FileText, Loader2, Trash2, Upload } from 'lucide-react'
+import { FileText, Loader2, Sparkles, Trash2, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 
 interface ActionBarProps {
@@ -12,23 +12,52 @@ interface ActionBarProps {
   onClear: () => void
 }
 
-export function ActionBar({ fileName, loading, error, onLoadSample, onFile, onClear }: ActionBarProps) {
+export function ActionBar({
+  fileName,
+  loading,
+  error,
+  onLoadSample,
+  onFile,
+  onClear,
+}: ActionBarProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
 
   return (
     <section
-      aria-label="Document actions"
-      className="flex flex-col gap-3 border-b border-border px-4 py-3 md:flex-row md:items-stretch md:px-6"
+      aria-label="Step 1: Document input"
+      className="brutal-card flex flex-col gap-3.5 rounded-2xl bg-card p-5"
     >
-      <button
-        type="button"
-        onClick={onLoadSample}
-        className="flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-      >
-        <FileText className="size-4" aria-hidden="true" />
-        Load Sample Medical/HR Text
-      </button>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <span className="inline-flex h-7 items-center justify-center rounded-lg border-2 border-foreground bg-primary px-2.5 font-mono text-xs font-extrabold text-foreground">
+            01
+          </span>
+          <h2 className="text-base font-extrabold tracking-tight text-foreground">
+            Drop your file
+          </h2>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onLoadSample}
+            className="brutal-pill inline-flex items-center gap-1.5 rounded-full bg-[#fef3c7] px-3 py-1 text-xs font-bold text-foreground"
+          >
+            <Sparkles className="size-3.5" aria-hidden="true" />
+            Sample
+          </button>
+          <button
+            type="button"
+            onClick={onClear}
+            title="Clear session and wipe memory"
+            className="brutal-pill inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs font-bold text-foreground hover:bg-[#fee2e2]"
+          >
+            <Trash2 className="size-3.5" aria-hidden="true" />
+            Clear
+          </button>
+        </div>
+      </div>
 
       <div
         role="button"
@@ -52,23 +81,31 @@ export function ActionBar({ fileName, loading, error, onLoadSample, onFile, onCl
           const file = e.dataTransfer.files[0]
           if (file) onFile(file)
         }}
-        className={`flex flex-1 cursor-pointer items-center gap-3 rounded-md border border-dashed px-4 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
-          dragging ? 'border-primary bg-primary/10' : 'border-input bg-muted hover:border-primary/60'
+        className={`flex min-h-[136px] cursor-pointer flex-col items-center justify-center gap-2.5 rounded-xl border-2 border-dashed p-5 text-center transition-colors ${
+          dragging
+            ? 'border-foreground bg-[#fecdd3]/60'
+            : 'border-primary bg-[#fff1f2]/70 hover:bg-[#ffe4e6]/80'
         }`}
       >
         {loading ? (
-          <Loader2 className="size-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
+          <Loader2 className="size-6 animate-spin text-foreground" aria-hidden="true" />
         ) : (
-          <Upload className="size-4 shrink-0 text-primary" aria-hidden="true" />
+          <Upload className="size-6 text-foreground" aria-hidden="true" />
         )}
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate font-medium">
-            {loading ? 'Extracting text locally…' : fileName ? fileName : 'Drop a file or click to browse'}
+        <p className="text-sm font-extrabold text-foreground">
+          {loading ? 'Extracting text locally…' : 'Drop a file or click to choose'}
+        </p>
+        <div className="flex items-center gap-1.5">
+          <span className="rounded bg-foreground px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-card">
+            PDF
           </span>
-          <span className={`truncate text-xs ${error ? 'text-destructive' : 'text-muted-foreground'}`}>
-            {error ?? 'Supports .txt and .pdf — parsed in-browser, never uploaded'}
+          <span className="rounded bg-foreground px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-card">
+            TXT
           </span>
-        </span>
+          <span className="rounded bg-foreground px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-card">
+            PASTE
+          </span>
+        </div>
         <input
           ref={inputRef}
           type="file"
@@ -83,14 +120,12 @@ export function ActionBar({ fileName, loading, error, onLoadSample, onFile, onCl
         />
       </div>
 
-      <button
-        type="button"
-        onClick={onClear}
-        className="flex items-center justify-center gap-2 rounded-md border border-destructive/50 px-4 py-2.5 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive"
-      >
-        <Trash2 className="size-4" aria-hidden="true" />
-        Clear Session (Wipe Memory)
-      </button>
+      <div className="flex items-center gap-1.5 text-xs">
+        <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className={`truncate font-medium ${error ? 'font-bold text-destructive' : 'text-muted-foreground'}`}>
+          {error ?? (fileName ? `Loaded: ${fileName}` : 'No file yet — parsed locally in browser')}
+        </span>
+      </div>
     </section>
   )
 }

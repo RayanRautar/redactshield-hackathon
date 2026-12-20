@@ -11,9 +11,18 @@ import {
 
 const STYLES: { value: RedactionStyle; label: string }[] = [
   { value: 'block', label: 'Block [████]' },
-  { value: 'label', label: 'Label [REDACTED]' },
-  { value: 'synthetic', label: 'Synthetic Mask' },
+  { value: 'label', label: '[REDACTED]' },
+  { value: 'synthetic', label: 'Synthetic' },
 ]
+
+const CHIP_BG: Record<Category, string> = {
+  name: 'bg-[#fef08a]',
+  email: 'bg-[#fecaca]',
+  phone: 'bg-[#bfdbfe]',
+  govId: 'bg-[#bbf7d0]',
+  address: 'bg-[#e9d5ff]',
+  custom: 'bg-[#fed7aa]',
+}
 
 interface ControlStripProps {
   counts: Record<Category, number>
@@ -47,46 +56,99 @@ export function ControlStrip({
 
   return (
     <section
-      aria-label="Redaction controls"
-      className="flex flex-col gap-3 border-b border-border bg-card px-4 py-3 md:px-6"
+      aria-label="Step 2: Redaction rules"
+      className="brutal-card flex flex-col gap-4 rounded-2xl bg-card p-5"
     >
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Entity categories">
-        {FILTER_CATEGORIES.map((category) => {
-          const meta = CATEGORY_META[category]
-          const on = enabled.has(category)
-          return (
-            <button
-              key={category}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onToggleCategory(category)}
-              className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
-                on ? 'border-input bg-secondary text-foreground' : 'border-border text-muted-foreground line-through'
-              }`}
-            >
-              <span
-                className="size-2 rounded-full"
-                style={{ backgroundColor: on ? meta.color : 'var(--muted-foreground)' }}
-                aria-hidden="true"
-              />
-              {meta.label}
-              <span
-                className="rounded-full bg-background px-1.5 py-0.5 font-mono text-[11px] tabular-nums no-underline"
-                style={{ color: on ? meta.color : undefined }}
-              >
-                {counts[category]}
-              </span>
-            </button>
-          )
-        })}
+      <div className="flex items-center gap-2.5">
+        <span className="inline-flex h-7 items-center justify-center rounded-lg border-2 border-foreground bg-[#facc15] px-2.5 font-mono text-xs font-extrabold text-foreground">
+          02
+        </span>
+        <h2 className="text-base font-extrabold tracking-tight text-foreground">
+          What should disappear
+        </h2>
       </div>
 
-      <div className="flex flex-col gap-3 md:flex-row md:items-center">
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        <label htmlFor="custom-keyword" className="sr-only">
+          Custom keyword
+        </label>
+        <input
+          id="custom-keyword"
+          value={draft}
+          maxLength={80}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+              e.preventDefault()
+            }
+          }}
+          placeholder="A name, phrase, or number…"
+          className="h-10 w-full min-w-0 rounded-xl border-2 border-foreground bg-card px-3.5 text-sm font-medium placeholder:text-muted-foreground focus-visible:bg-[#fefce8] focus-visible:outline-none"
+        />
+        <button
+          type="submit"
+          className="brutal-pill flex h-10 shrink-0 items-center gap-1 rounded-xl bg-foreground px-3.5 text-xs font-extrabold text-card hover:bg-primary hover:text-foreground"
+        >
+          <Plus className="size-4" aria-hidden="true" />
+          Add
+        </button>
+      </form>
+
+      <div className="flex flex-col gap-2">
+        <p className="text-xs font-medium text-muted-foreground">
+          Toggle automatic privacy categories below:
+        </p>
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Entity categories">
+          {FILTER_CATEGORIES.map((category) => {
+            const meta = CATEGORY_META[category]
+            const on = enabled.has(category)
+            return (
+              <button
+                key={category}
+                type="button"
+                aria-pressed={on}
+                onClick={() => onToggleCategory(category)}
+                className={`brutal-pill flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold text-foreground ${
+                  on ? CHIP_BG[category] : 'bg-muted opacity-55 line-through'
+                }`}
+              >
+                <span>{meta.label}</span>
+                <span className="rounded-full border border-foreground bg-card px-1.5 py-0.2 font-mono text-[10px] font-bold tabular-nums no-underline">
+                  {counts[category]}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      {keywords.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+            Custom Keywords ({counts.custom} matches)
+          </span>
+          <ul className="flex flex-wrap gap-1.5" aria-label="Custom keywords">
+            {keywords.map((k) => (
+              <KeywordChip key={k} keyword={k} onRemove={onRemoveKeyword} />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-1.5 border-t-2 border-dashed border-foreground/20 pt-3">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+          Replacement Style
+        </span>
         <div
           role="radiogroup"
           aria-label="Redaction style"
-          className="flex rounded-md border border-input bg-background p-0.5"
+          className="grid grid-cols-3 gap-1.5"
         >
           {STYLES.map((s) => (
             <button
@@ -95,59 +157,15 @@ export function ControlStrip({
               role="radio"
               aria-checked={style === s.value}
               onClick={() => onStyleChange(s.value)}
-              className={`flex-1 whitespace-nowrap rounded px-2 py-1.5 sm:px-3 font-mono text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-ring sm:text-xs ${
-                style === s.value
-                  ? 'bg-primary font-semibold text-primary-foreground'
-                  : 'text-muted-foreground hover:text-foreground'
+              className={`brutal-pill rounded-lg px-2 py-1.5 font-mono text-xs font-bold ${
+                style === s.value ? 'bg-foreground text-card' : 'bg-card text-foreground'
               }`}
             >
               {s.label}
             </button>
           ))}
         </div>
-
-        <form
-          className="flex items-center gap-1.5"
-          onSubmit={(e) => {
-            e.preventDefault()
-            submit()
-          }}
-        >
-          <label htmlFor="custom-keyword" className="sr-only">
-            Custom keyword
-          </label>
-          <input
-            id="custom-keyword"
-            value={draft}
-            maxLength={80}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault()
-            }}
-            placeholder="Custom keyword…"
-            className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-none md:w-44"
-          />
-          <button
-            type="submit"
-            className="flex h-8 items-center gap-1 rounded-md bg-secondary px-3 text-sm font-medium transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            Add
-          </button>
-        </form>
       </div>
-      </div>
-
-      {keywords.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">Custom keywords</span>
-          <ul className="flex flex-wrap gap-1.5" aria-label="Custom keywords">
-            {keywords.map((k) => (
-              <KeywordChip key={k} keyword={k} count={counts.custom} onRemove={onRemoveKeyword} />
-            ))}
-          </ul>
-        </div>
-      )}
     </section>
   )
 }
@@ -161,13 +179,13 @@ export function KeywordChip({
   onRemove: (k: string) => void
 }) {
   return (
-    <li className="flex items-center gap-1 rounded-full border border-cat-custom/40 bg-cat-custom/10 py-0.5 pl-2.5 pr-1 font-mono text-xs text-cat-custom">
+    <li className="brutal-pill flex items-center gap-1 rounded-full bg-[#fed7aa] py-0.5 pl-2.5 pr-1 font-mono text-xs font-bold text-foreground">
       {keyword}
       <button
         type="button"
         onClick={() => onRemove(keyword)}
         aria-label={`Remove keyword ${keyword}`}
-        className="rounded-full p-0.5 hover:bg-cat-custom/20"
+        className="rounded-full p-0.5 hover:bg-foreground/15"
       >
         <X className="size-3" aria-hidden="true" />
       </button>

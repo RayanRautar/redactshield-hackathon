@@ -1,13 +1,44 @@
-import { AlertTriangle, Gauge, ShieldCheck, WifiOff } from 'lucide-react'
+import { AlertTriangle, Cloud, Gauge, Loader2, ShieldCheck, WifiOff } from 'lucide-react'
+
+export type AiScanStatus = 'local' | 'scanning' | 'active' | 'fallback'
 
 interface AuditFooterProps {
   masked: number
   detected: number
   ms: number
   characters: number
+  aiStatus?: AiScanStatus
+  aiFallbackReason?: string | null
+  transmittedBytes?: number
 }
 
-export function AuditFooter({ masked, detected, ms, characters }: AuditFooterProps) {
+function formatBytes(bytes: number): string {
+  if (bytes === 0) return '0 bytes'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function fallbackLabel(reason?: string | null): string {
+  if (reason === 'missing_api_key') return 'Local fallback (no API key)'
+  if (reason === 'timeout') return 'Local fallback (timeout)'
+  if (reason === 'payload_too_large') return 'Local fallback (doc too large)'
+  return 'Local fallback (offline)'
+}
+
+export function AuditFooter({
+  masked,
+  detected,
+  ms,
+  characters,
+  aiStatus = 'local',
+  aiFallbackReason = null,
+  transmittedBytes = 0,
+}: AuditFooterProps) {
+  const isExternalAi = aiStatus === 'active'
+  const isScanning = aiStatus === 'scanning'
+  const isFallback = aiStatus === 'fallback'
+
   return (
     <footer className="z-10 md:sticky md:bottom-0 border-t border-border bg-card/95 backdrop-blur">
       <div className="flex flex-col gap-2 px-4 py-2.5 md:flex-row md:items-center md:justify-between md:px-6">
@@ -31,10 +62,36 @@ export function AuditFooter({ masked, detected, ms, characters }: AuditFooterPro
             <dt className="text-muted-foreground">Scanned</dt>
             <dd className="font-mono tabular-nums text-foreground">{characters.toLocaleString()} chars</dd>
           </div>
-          <div className="flex items-center gap-1.5">
-            <WifiOff className="size-3.5 text-primary" aria-hidden="true" />
-            <dt className="text-muted-foreground">Transmitted</dt>
-            <dd className="font-mono tabular-nums text-foreground">0 bytes</dd>
+          <div className="flex items-center gap-1.5" aria-live="polite">
+            {isScanning ? (
+              <>
+                <Loader2 className="size-3.5 animate-spin text-primary" aria-hidden="true" />
+                <dt className="text-muted-foreground">Mode</dt>
+                <dd className="font-mono tabular-nums text-primary">AI scanning…</dd>
+              </>
+            ) : isExternalAi ? (
+              <>
+                <Cloud className="size-3.5 text-cat-email" aria-hidden="true" />
+                <dt className="text-muted-foreground">Transmitted</dt>
+                <dd className="font-mono tabular-nums text-cat-email">
+                  {formatBytes(transmittedBytes)} · External AI (no storage)
+                </dd>
+              </>
+            ) : isFallback ? (
+              <>
+                <WifiOff className="size-3.5 text-cat-name" aria-hidden="true" />
+                <dt className="text-muted-foreground">Transmitted</dt>
+                <dd className="font-mono tabular-nums text-cat-name">
+                  {formatBytes(transmittedBytes)} · {fallbackLabel(aiFallbackReason)}
+                </dd>
+              </>
+            ) : (
+              <>
+                <WifiOff className="size-3.5 text-primary" aria-hidden="true" />
+                <dt className="text-muted-foreground">Transmitted</dt>
+                <dd className="font-mono tabular-nums text-foreground">0 bytes · Local only</dd>
+              </>
+            )}
           </div>
         </dl>
         </div>
