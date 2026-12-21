@@ -5,7 +5,7 @@
 **Selected Problem Statement:** Problem Statement 5 — Intelligent Document Redaction and Privacy Protection Tool  
 **Team Name:** `[Your Registered Team Name]`  
 **Team Members:** Rayan Rautar (Team Leader), `[Member 2]`, `[Member 3]`, `[Member 4]`  
-**Live Deployment:** [https://vercel.app](https://vercel.app)
+**Live Deployment:** [https://redactshield.vercel.app/)
 
 ---
 
