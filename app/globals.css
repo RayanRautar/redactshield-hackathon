@@ -8,10 +8,14 @@
   --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
   --color-cat-name: var(--cat-name);
+  --color-cat-demographic: var(--cat-demographic);
   --color-cat-email: var(--cat-email);
   --color-cat-phone: var(--cat-phone);
   --color-cat-gov: var(--cat-gov);
+  --color-cat-upi: var(--cat-upi);
   --color-cat-address: var(--cat-address);
+  --color-cat-dob: var(--cat-dob);
+  --color-cat-medical: var(--cat-medical);
   --color-cat-custom: var(--cat-custom);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -89,10 +93,14 @@
   --sidebar-ring: #18181b;
 
   --cat-name: #facc15;
+  --cat-demographic: #a5b4fc;
   --cat-email: #f97066;
   --cat-phone: #60a5fa;
   --cat-gov: #34d399;
+  --cat-upi: #fed7aa;
   --cat-address: #c084fc;
+  --cat-dob: #fbcfe8;
+  --cat-medical: #fda4af;
   --cat-custom: #fb923c;
 }
 

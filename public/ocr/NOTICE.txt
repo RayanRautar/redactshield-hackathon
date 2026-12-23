@@ -1,0 +1,8 @@
+PaddleOCR PP-OCRv4 ONNX models
+
+The detection and recognition model files in this directory are from
+@gutenye/ocr-models and are based on PaddleOCR. The model files and
+dictionary are licensed under Apache License 2.0; see LICENSE-2.0.txt.
+
+Project: https://github.com/gutenye/ocr
+PaddleOCR: https://github.com/PaddlePaddle/PaddleOCR

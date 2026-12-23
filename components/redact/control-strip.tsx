@@ -17,10 +17,14 @@ const STYLES: { value: RedactionStyle; label: string }[] = [
 
 const CHIP_BG: Record<Category, string> = {
   name: 'bg-[#fef08a]',
+  demographic: 'bg-[#c7d2fe]',
   email: 'bg-[#fecaca]',
   phone: 'bg-[#bfdbfe]',
   govId: 'bg-[#bbf7d0]',
+  upi: 'bg-[#fed7aa]',
   address: 'bg-[#e9d5ff]',
+  dob: 'bg-[#fbcfe8]',
+  medical: 'bg-[#fda4af]',
   custom: 'bg-[#fed7aa]',
 }
 

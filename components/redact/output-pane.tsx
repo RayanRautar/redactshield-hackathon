@@ -1,18 +1,42 @@
 'use client'
 
-import { Check, Copy, Download, FileText, LockKeyhole, ShieldCheck } from 'lucide-react'
-import { useState } from 'react'
-import { CATEGORY_META, type Category, type OutputSegment } from '@/lib/redact'
+import { Check, ChevronLeft, ChevronRight, Copy, Download, FileText, LockKeyhole, ShieldCheck } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CATEGORY_META, type Category, type Entity, type OutputSegment } from '@/lib/redact'
+import { deduplicatePixelRegions, getEntityPixelRegions, renderVisualPages, type OcrBox, type PixelOcrBox } from '@/lib/extract-text'
+import { createRasterOnlyPdfBlob, downloadBlob } from '@/lib/pdf-export'
 
 interface OutputPaneProps {
   segments: OutputSegment[]
   clean: string
   fileName: string | null
-  aiActive?: boolean
-  transmittedBytes?: number
+  sourceFile?: File | null
+  visualBoxes?: OcrBox[]
+  visualEntities?: Entity[]
+  visualText?: string
+  ocrWarning?: string | null
+  visualPreview?: boolean
 }
 
-const CATEGORY_ORDER: Category[] = ['name', 'email', 'phone', 'govId', 'address', 'custom']
+interface VisualBox {
+  id: string
+  page: number
+  x: number
+  y: number
+  width: number
+  height: number
+  source: 'ocr' | 'manual'
+  category?: Category
+  confidence?: number
+}
+
+interface VisualDraft extends Omit<VisualBox, 'id' | 'source'> {
+  id: 'draft'
+}
+
+const CATEGORY_ORDER: Category[] = ['name', 'email', 'phone', 'govId', 'upi', 'address', 'dob', 'custom']
+const EMPTY_OCR_BOXES: OcrBox[] = []
+const EMPTY_ENTITIES: Entity[] = []
 
 const PDF_CHAR_MAP: Record<string, string> = {
   '\u2018': "'",
@@ -36,7 +60,7 @@ interface PdfCell {
 }
 
 function getBaseFileName(fileName: string | null): string {
-  return (fileName ?? 'document').replace(/\.(txt|pdf)$/i, '')
+  return (fileName ?? 'document').replace(/\.(txt|pdf|png|jpe?g|webp)$/i, '')
 }
 
 function normalizeForPdf(text: string): string {
@@ -147,13 +171,232 @@ export function OutputPane({
   segments,
   clean,
   fileName,
-  aiActive = false,
-  transmittedBytes = 0,
+  sourceFile = null,
+  visualBoxes = EMPTY_OCR_BOXES,
+  visualEntities = EMPTY_ENTITIES,
+  visualText = '',
+  ocrWarning = null,
+  visualPreview = false,
 }: OutputPaneProps) {
   const [copied, setCopied] = useState(false)
-  const [exporting, setExporting] = useState<'pdf' | 'audit' | null>(null)
+  const [exporting, setExporting] = useState<'pdf' | 'audit' | 'visual' | 'png' | null>(null)
   const [announcement, setAnnouncement] = useState('')
+  const [visualPages, setVisualPages] = useState<HTMLCanvasElement[]>([])
+  const [visualLoading, setVisualLoading] = useState(false)
+  const [visualError, setVisualError] = useState<string | null>(null)
+  const [pageIndex, setPageIndex] = useState(0)
+  const [boxes, setBoxes] = useState<VisualBox[]>([])
+  const [removedAutoBoxes, setRemovedAutoBoxes] = useState<Set<string>>(() => new Set())
+  const [draft, setDraft] = useState<VisualDraft | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const dragStartRef = useRef<{ x: number; y: number } | null>(null)
+  const manualIdRef = useRef(0)
   const disabled = clean.length === 0
+  const visualMode = Boolean(sourceFile && visualPreview)
+
+  const automaticBoxes = useMemo(() => deduplicatePixelRegions(visualEntities.flatMap((entity) => {
+    const matching = visualBoxes.filter((box) =>
+      box.start < entity.end && entity.start < box.end,
+    )
+    const pages = [...new Set(matching.map((box) => box.page))]
+    return pages.flatMap((pageNumber) => {
+      const page = visualPages[pageNumber - 1]
+      if (!page) return []
+      const pixelBoxes: PixelOcrBox[] = matching
+        .filter((box) => box.page === pageNumber)
+        .map((box) => ({
+          ...box,
+          x: box.x / 1000 * page.width,
+          y: box.y / 1000 * page.height,
+          width: box.width / 1000 * page.width,
+          height: box.height / 1000 * page.height,
+        }))
+      const [region] = getEntityPixelRegions(visualText, pixelBoxes, entity)
+      if (!region) return []
+      const x = Math.max(0, Math.floor(region.x) - 3)
+      const y = Math.max(0, Math.floor(region.y) - 3)
+      const right = Math.min(page.width, Math.ceil(region.x + region.width) + 3)
+      const bottom = Math.min(page.height, Math.ceil(region.y + region.height) + 3)
+      return [{
+        id: `ocr-${pageNumber}-${entity.id}`,
+        page: pageNumber,
+        x,
+        y,
+        width: Math.max(1, right - x),
+        height: Math.max(1, bottom - y),
+        source: 'ocr' as const,
+        category: entity.category,
+        confidence: entity.confidence,
+      }]
+    })
+  })), [visualBoxes, visualEntities, visualPages, visualText])
+
+  useEffect(() => {
+    if (!visualMode || !sourceFile) {
+      setVisualPages([])
+      setVisualLoading(false)
+      return
+    }
+    let cancelled = false
+    setVisualPages([])
+    setVisualLoading(true)
+    setVisualError(null)
+    setPageIndex(0)
+    setBoxes([])
+    setRemovedAutoBoxes(new Set())
+    void renderVisualPages(sourceFile)
+      .then((pages) => {
+        if (!cancelled) setVisualPages(pages)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setVisualError(error instanceof Error ? error.message : 'Could not render source image')
+      })
+      .finally(() => {
+        if (!cancelled) setVisualLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [sourceFile, visualMode])
+
+  useEffect(() => {
+    setBoxes((previous) => [
+      ...automaticBoxes.filter((box) => !removedAutoBoxes.has(box.id)),
+      ...previous.filter((box) => box.source === 'manual'),
+    ])
+  }, [automaticBoxes, removedAutoBoxes])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const page = visualPages[pageIndex]
+    if (!canvas || !page) return
+    canvas.width = page.width
+    canvas.height = page.height
+    const context = canvas.getContext('2d')
+    if (!context) return
+    context.drawImage(page, 0, 0)
+    context.fillStyle = '#000000'
+    for (const box of boxes) {
+      if (box.page !== pageIndex + 1) continue
+      context.fillRect(
+        Math.round(box.x),
+        Math.round(box.y),
+        Math.max(1, Math.ceil(box.width)),
+        Math.max(1, Math.ceil(box.height)),
+      )
+    }
+    if (draft?.page === pageIndex + 1) {
+      context.fillRect(
+        Math.round(draft.x),
+        Math.round(draft.y),
+        Math.max(1, Math.ceil(draft.width)),
+        Math.max(1, Math.ceil(draft.height)),
+      )
+    }
+  }, [boxes, draft, pageIndex, visualPages])
+
+  const pointerPoint = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const scaleX = event.currentTarget.width / bounds.width
+    const scaleY = event.currentTarget.height / bounds.height
+    return {
+      x: Math.max(0, Math.min(event.currentTarget.width, (event.clientX - bounds.left) * scaleX)),
+      y: Math.max(0, Math.min(event.currentTarget.height, (event.clientY - bounds.top) * scaleY)),
+    }
+  }
+
+  const pointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const point = pointerPoint(event)
+    const allBoxes = [...automaticBoxes, ...boxes.filter((box) => box.source === 'manual')].reverse()
+    const hit = allBoxes.find((box) =>
+      box.page === pageIndex + 1 &&
+      point.x >= box.x && point.x <= box.x + box.width &&
+      point.y >= box.y && point.y <= box.y + box.height,
+    )
+    if (hit) {
+      if (hit.source === 'manual') {
+        setBoxes((previous) => previous.filter((box) => box.id !== hit.id))
+      } else {
+        const wasRemoved = removedAutoBoxes.has(hit.id)
+        setRemovedAutoBoxes((previous) => {
+          const next = new Set(previous)
+          if (next.has(hit.id)) next.delete(hit.id)
+          else next.add(hit.id)
+          return next
+        })
+        setBoxes((previous) => wasRemoved
+          ? [...previous, hit]
+          : previous.filter((box) => box.id !== hit.id))
+      }
+      setAnnouncement('Redaction box toggled')
+      return
+    }
+    dragStartRef.current = point
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setDraft({ id: 'draft', page: pageIndex + 1, x: point.x, y: point.y, width: 0, height: 0 })
+  }
+
+  const pointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const start = dragStartRef.current
+    if (!start) return
+    const point = pointerPoint(event)
+    setDraft({
+      id: 'draft',
+      page: pageIndex + 1,
+      x: Math.min(start.x, point.x),
+      y: Math.min(start.y, point.y),
+      width: Math.abs(point.x - start.x),
+      height: Math.abs(point.y - start.y),
+    })
+  }
+
+  const pointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const start = dragStartRef.current
+    if (!start) return
+    const point = pointerPoint(event)
+    const width = Math.abs(point.x - start.x)
+    const height = Math.abs(point.y - start.y)
+    if (width >= 2 && height >= 2) {
+      manualIdRef.current += 1
+      setBoxes((previous) => [...previous, {
+        id: `manual-${manualIdRef.current}`,
+        page: pageIndex + 1,
+        x: Math.min(start.x, point.x),
+        y: Math.min(start.y, point.y),
+        width,
+        height,
+        source: 'manual',
+      }])
+    }
+    dragStartRef.current = null
+    setDraft(null)
+  }
+
+  const burnPage = (index: number): HTMLCanvasElement => {
+    const original = visualPages[index]
+    const burned = document.createElement('canvas')
+    burned.width = original.width
+    burned.height = original.height
+    const context = burned.getContext('2d')
+    if (!context) throw new Error('Could not create redacted image')
+    context.drawImage(original, 0, 0)
+    context.fillStyle = '#000000'
+    for (const box of boxes) {
+      if (box.page !== index + 1) continue
+      context.fillRect(
+        Math.round(box.x),
+        Math.round(box.y),
+        Math.max(1, Math.ceil(box.width)),
+        Math.max(1, Math.ceil(box.height)),
+      )
+    }
+    return burned
+  }
+
+  const clearBoxes = () => {
+    setRemovedAutoBoxes((previous) => new Set([...previous, ...automaticBoxes.map((box) => box.id)]))
+    setBoxes([])
+  }
 
   const copy = async () => {
     try {
@@ -273,6 +516,32 @@ export function OutputPane({
     }
   }
 
+  const downloadVisualPdf = async () => {
+    if (!visualPages.length) return
+    setExporting('visual')
+    try {
+      const blob = await createRasterOnlyPdfBlob(visualPages.map((_, index) => burnPage(index)))
+      downloadBlob(blob, `${getBaseFileName(fileName)}.redacted.pdf`)
+      setAnnouncement('Visual redacted PDF downloaded')
+    } finally {
+      setExporting(null)
+    }
+  }
+
+  const downloadVisualPng = async () => {
+    if (!visualPages.length) return
+    setExporting('png')
+    try {
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        burnPage(0).toBlob((value) => value ? resolve(value) : reject(new Error('Could not encode redacted PNG')), 'image/png')
+      })
+      downloadBlob(blob, `${getBaseFileName(fileName)}.redacted.png`)
+      setAnnouncement('Redacted PNG downloaded')
+    } finally {
+      setExporting(null)
+    }
+  }
+
   const downloadAuditReport = async () => {
     setExporting('audit')
     try {
@@ -288,10 +557,14 @@ export function OutputPane({
 
       const counts: Record<Category, number> = {
         name: 0,
+        demographic: 0,
         email: 0,
         phone: 0,
         govId: 0,
+        upi: 0,
         address: 0,
+        dob: 0,
+        medical: 0,
         custom: 0,
       }
       const sources = { pattern: 0, context: 0, keyword: 0 }
@@ -300,7 +573,10 @@ export function OutputPane({
       for (const segment of segments) {
         if (!segment.entity) continue
         counts[segment.entity.category]++
-        sources[segment.entity.source]++
+        const source = segment.entity.source === 'structured' || segment.entity.source === 'label-paired'
+          ? 'pattern'
+          : segment.entity.source
+        sources[source]++
         totalRedacted++
       }
 
@@ -481,21 +757,14 @@ export function OutputPane({
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(11)
       doc.setTextColor(15, 118, 110)
-      doc.text(aiActive ? 'Zero-Storage Confirmation (External AI)' : 'Zero-Storage Confirmation', marginX + 7, y + 9)
+      doc.text('Zero-Storage Confirmation', marginX + 7, y + 9)
 
-      const statements = aiActive
-        ? [
-            'Pattern detection, redaction, and PDF export ran locally in browser memory.',
-            `External AI scan: ${transmittedBytes.toLocaleString()} bytes sent to Gemini API (no storage/logging).`,
-            'Persistent storage written: None (no database, cookies, or localStorage used).',
-            'Original sensitive values are intentionally excluded from this audit report.',
-          ]
-        : [
-            'All entity detection, redaction, and PDF export ran locally in browser memory.',
-            'Network data transmitted: 0 bytes (no server uploads or external API calls).',
-            'Persistent storage written: None (no database, cookies, or localStorage used).',
-            'Original sensitive values are intentionally excluded from this audit report.',
-          ]
+      const statements = [
+        'All entity detection, redaction, and PDF export ran locally in browser memory.',
+        'Network data transmitted: 0 bytes (no server uploads or external API calls).',
+        'Persistent storage written: None (no database, cookies, or localStorage used).',
+        'Original sensitive values are intentionally excluded from this audit report.',
+      ]
 
       doc.setFont('helvetica', 'normal')
       doc.setFontSize(9.2)
@@ -569,6 +838,30 @@ export function OutputPane({
             <FileText className="size-3.5" aria-hidden="true" />
             {exporting === 'pdf' ? 'Exporting PDF...' : 'Download PDF'}
           </button>
+          {visualMode && (
+            <button
+              type="button"
+              onClick={downloadVisualPdf}
+              disabled={!visualPages.length || exporting !== null}
+              className="flex items-center gap-1.5 rounded-md border border-input px-3 py-1.5 text-xs font-medium transition-colors hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <FileText className="size-3.5" aria-hidden="true" />
+              {exporting === 'visual' ? 'Exporting visual PDF...' : 'Visual Redaction PDF'}
+            </button>
+          )}
+          {visualMode && visualPages.length > 0 && sourceFile && (
+            sourceFile.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(sourceFile.name)
+          ) && (
+            <button
+              type="button"
+              onClick={() => { void downloadVisualPng() }}
+              disabled={exporting !== null}
+              className="flex items-center gap-1.5 rounded-md border border-input px-3 py-1.5 text-xs font-medium transition-colors hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Download className="size-3.5" aria-hidden="true" />
+              {exporting === 'png' ? 'Exporting PNG...' : 'Redacted PNG'}
+            </button>
+          )}
           <button
             type="button"
             onClick={downloadAuditReport}
@@ -581,7 +874,79 @@ export function OutputPane({
         </div>
       </div>
 
-      {disabled ? (
+      {ocrWarning && (
+        <p className="border-b border-amber-800/20 bg-amber-50 px-4 py-2 text-xs font-medium text-amber-900">
+          OCR can miss details. Check the original for areas that may remain visible.
+        </p>
+      )}
+
+      {visualMode ? (
+        <div className="flex min-h-[420px] flex-1 flex-col overflow-auto p-4 lg:max-h-[calc(100vh-22rem)]">
+          {visualPages.length > 1 && (
+            <div className="mb-3 flex items-center justify-between text-xs">
+              <button
+                type="button"
+                onClick={() => setPageIndex((index) => Math.max(0, index - 1))}
+                disabled={pageIndex === 0}
+                className="flex items-center gap-1 rounded-md border border-input px-2 py-1 font-medium transition-colors hover:bg-secondary disabled:opacity-40"
+              >
+                <ChevronLeft className="size-3.5" aria-hidden="true" />
+                Previous page
+              </button>
+              <span className="font-mono font-semibold">Page {pageIndex + 1} of {visualPages.length}</span>
+              <button
+                type="button"
+                onClick={() => setPageIndex((index) => Math.min(visualPages.length - 1, index + 1))}
+                disabled={pageIndex >= visualPages.length - 1}
+                className="flex items-center gap-1 rounded-md border border-input px-2 py-1 font-medium transition-colors hover:bg-secondary disabled:opacity-40"
+              >
+                Next page
+                <ChevronRight className="size-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          <div className="mb-2 flex items-center justify-between text-xs">
+            <span className="font-semibold">{boxes.length} redaction {boxes.length === 1 ? 'box' : 'boxes'}</span>
+            <button
+              type="button"
+              onClick={clearBoxes}
+              disabled={boxes.length === 0}
+              className="rounded-md border border-input px-2 py-1 font-medium transition-colors hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Clear boxes
+            </button>
+          </div>
+          {visualLoading && <p className="p-3 text-sm text-muted-foreground">Rendering original locally…</p>}
+          {visualError && <p role="alert" className="p-3 text-sm font-medium text-destructive">{visualError}</p>}
+          {visualPages[pageIndex] && (
+            <canvas
+              ref={canvasRef}
+              aria-label={`Original document page ${pageIndex + 1} with black redaction boxes`}
+              className="block h-auto max-w-full cursor-crosshair self-center border border-foreground/20"
+              style={{ width: '100%', touchAction: 'none' }}
+              onPointerDown={pointerDown}
+              onPointerMove={pointerMove}
+              onPointerUp={pointerUp}
+              onPointerCancel={() => {
+                dragStartRef.current = null
+                setDraft(null)
+              }}
+            />
+          )}
+          {!visualLoading && !visualError && visualPages.length > 0 && (
+            <>
+              <p className="mt-2 text-center text-xs text-muted-foreground">
+                Drag to add a solid black box. Click a box to remove or restore it.
+              </p>
+              {visualEntities.length > 0 && automaticBoxes.length === 0 ? (
+                <p className="mt-2 text-center text-xs font-semibold text-amber-900">
+                  OCR found no box positions — drag boxes on the image to redact.
+                </p>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : disabled ? (
         <div className="flex flex-1 items-center justify-center p-10 text-center">
           <p className="max-w-xs text-pretty text-sm leading-relaxed text-muted-foreground">
             The sanitized document will render here in real time as entities are detected.

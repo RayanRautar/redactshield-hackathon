@@ -10,6 +10,9 @@ interface SourcePaneProps {
   excluded: Set<string>
   editing: boolean
   aiScanning?: boolean
+  ocrWarning?: string | null
+  ocrIndicator?: string | null
+  emptyOcrNote?: string | null
   onEditingChange: (value: boolean) => void
   onTextChange: (value: string) => void
   onToggleEntity: (id: string) => void
@@ -23,6 +26,9 @@ export function SourcePane({
   excluded,
   editing,
   aiScanning = false,
+  ocrWarning = null,
+  ocrIndicator = null,
+  emptyOcrNote = null,
   onEditingChange,
   onTextChange,
   onToggleEntity,
@@ -105,8 +111,8 @@ export function SourcePane({
       {!text && !editing ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
           <FileSearch className="size-8 text-muted-foreground" aria-hidden="true" />
-          <p className="max-w-xs text-pretty text-sm leading-relaxed text-muted-foreground">
-            Session memory is empty. Load the sample, drop a file, or paste text to begin scanning.
+          <p className={`max-w-xs text-pretty text-sm leading-relaxed ${emptyOcrNote ? 'font-semibold text-amber-900' : 'text-muted-foreground'}`}>
+            {emptyOcrNote ?? 'Session memory is empty. Load the sample, drop a file, or paste text to begin scanning.'}
           </p>
           <div className="flex gap-2">
             <button
@@ -149,9 +155,11 @@ export function SourcePane({
       ) : null}
 
       {text && !editing && (
-        <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
-          Click any highlight to keep it visible. Dashed outlines mark AI Context Scan findings.
-        </p>
+        <div className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
+          <p>Click any highlight to keep it visible. Dashed outlines mark expanded local-context findings.</p>
+          {ocrIndicator && <p className="mt-1 font-medium">{ocrIndicator}</p>}
+          {ocrWarning && <p className="mt-1 font-semibold text-amber-800">{ocrWarning}</p>}
+        </div>
       )}
     </section>
   )
